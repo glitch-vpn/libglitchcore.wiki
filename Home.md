@@ -4,13 +4,12 @@ A VPN client data plane you can embed. It parses share links, brings up a
 tunnel, routes traffic and reports what is happening — you keep the UI, the
 accounts and the product decisions.
 
-Three engines are compiled in and one runs at a time:
+Two engines are compiled in and one runs at a time:
 
 | Engine | Protocols |
 |---|---|
 | Xray | VLESS, VMess, Trojan, Shadowsocks (Reality, XTLS, uTLS), SOCKS5, HTTP(S) proxies |
-| AmneziaWG | WireGuard with obfuscation, AWG 1.0, 2.0 and 3.x |
-| mihomo | Hysteria2, TUIC, AnyTLS, WireGuard/AWG outbound, SOCKS5 proxies |
+| mihomo | Hysteria2, TUIC, AnyTLS, WireGuard and AmneziaWG (AWG 1.0, 2.0 and 3.x), SOCKS5 proxies |
 
 Targets: Android (arm64, x86_64), Windows (amd64), Linux (amd64). The API is a
 plain C ABI, so it binds from Dart, Kotlin/Java, Swift, C#, Python or anything
