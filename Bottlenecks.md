@@ -44,18 +44,35 @@ set by the app process would not.
 * **A missing file fails the connect.** With geo rules present and no usable
   files, xray cannot build its config and mihomo reports the missing file.
   Loud, not silent.
-* mihomo may write cache files into the directory you supply.
+* mihomo may write cache files into the directory you supply, except under
+  the Windows service, which copies the geo files into a directory of its own
+  and writes there (see [Getting Started](Getting-Started#windows-without-uac-prompts)).
 
 ## DNS
 
 * **xray has no DoT.** `tls://` resolvers are skipped with a log line; use
   `https://`, `quic://` or a plain address.
 * **`directServers` reach differs by mode.** In fake-ip both engines cover
-  every direct dial. In xray's normal mode the split is expressed with
-  per-server domain scopes, so a direct list of only `geoip:`/CIDR/`process:`
-  entries leaves nothing to scope and the resolvers are ignored (logged). In
-  `direct-all` the direct resolvers become the default and the general list is
-  scoped to the explicit proxy rules.
+  every direct dial. In normal mode an app's query goes upstream the way its
+  flow will go - through the proxy where the catch-all proxies, direct where it
+  is direct - and the split for the names a tier sends the other way is
+  expressed per name (xray: per-server domain scopes; mihomo: a nameserver
+  policy over `domain:`, `full:` and `geosite:` entries), so a direct list of
+  only `geoip:`/CIDR/`process:` entries leaves nothing to scope and the
+  resolvers are ignored (xray logs it). In `direct-all` the direct resolvers
+  become the default and the general list is scoped to the explicit proxy
+  rules. On xray the module's queries are told apart by the resolver's
+  address alone: the direct resolvers are dialed direct, every other through
+  the proxy, so a direct resolver that is also a general one stays on the
+  proxied path, and in `direct-all` with no direct resolvers every query
+  travels through the proxy. On mihomo a resolver given by name is found
+  through the session's resolvers that are addresses (`default-nameserver`),
+  not mihomo's own four.
+* **A WireGuard or AmneziaWG outbound resolves inside its tunnel** with the
+  session's resolvers as its own. That outbound takes no bootstrap resolvers,
+  so a resolver given by name (`https://dns.google/dns-query`) has its name
+  looked up by the system resolver, from the device; a `hosts` entry for the
+  resolver's name avoids that lookup.
 * **A hosts entry opts its name out of fake-ip.** Static hosts are consulted
   before any nameserver, so the app gets the real address and domain-plane
   routing for that name depends on sniffing.
@@ -112,8 +129,39 @@ name once the direct outbound resolves it. Domain and IP matchers honour tier or
 * TUN needs elevation. Without the shipped system service the caller must run
   elevated; with it, engine commands cross a named pipe and the user sees no
   prompt. Proxy mode needs neither.
-* The command pipe's ACL is open to all local users, and the service runs as
-  LocalSystem. Treat it as a local-trust boundary when you design an installer.
+* The service runs as LocalSystem, and its pipes admit LocalSystem, elevated
+  administrators and the user at the console — or, with nobody there, the one
+  user of an active remote session. Every command and every event subscriber
+  is checked against that user, so after a switch of users the one switched
+  away from is refused until they come back. On a switch the connection
+  inspector and logging are turned off, and so they
+  are while the service cannot tell who is at the machine, when only
+  LocalSystem and elevated administrators may turn them back on. With several
+  remote users at once and nobody at the console, only elevated
+  administrators get through.
+* When a different user comes to the console, the service stops the session
+  the previous user started, so the new user starts with the VPN off; nobody
+  being served stops nothing, the same user coming back finds it running, and
+  a session LocalSystem started is left alone.
+* Admission is per user, not per session: the served user is admitted from
+  any session they are signed in to, and an elevated administrator's client
+  stays admitted across a switch of users.
+* The service draws new pipe names at each start and publishes them under
+  `HKLM\SOFTWARE\glitch_vpn_core` (`CommandPipe`, `EventPipe`), a key only
+  LocalSystem may write; a service that cannot publish them does not start,
+  and it withdraws them when it stops. The library reads them there and
+  refuses a pipe that LocalSystem or the Administrators group does not own, or
+  that a process other than the service's serves. That check reads the
+  service's state, which takes query-status access on it: the default
+  descriptor of a service grants that to interactive users (console and
+  remote desktop), so a client under a batch or network logon cannot dial.
+* Each command runs while a change of served user waits for it, so every
+  command returns promptly: a command that waits on another would hold up the
+  change and, once the change waits, every command after it.
+* The service caps the connections each pipe holds open, in total and for one
+  account, and refuses any beyond them (`maxCommandConnections`,
+  `maxEventConnections` and their per-caller counterparts in
+  `internal/core/service_windows.go`).
 * Direct egress binds the physical NIC (`IP_UNICAST_IF`), which is what keeps
   direct traffic out of the TUN default route — but it also means a loopback
   service on 127.0.0.1 is unreachable from the direct outbound.
