@@ -52,22 +52,38 @@ set by the app process would not.
 
 * **xray has no DoT.** `tls://` resolvers are skipped with a log line; use
   `https://`, `quic://` or a plain address.
-* **`directServers` reach differs by mode.** In fake-ip both engines cover
-  every direct dial. In normal mode an app's query goes upstream the way its
-  flow will go - through the proxy where the catch-all proxies, direct where it
-  is direct - and the split for the names a tier sends the other way is
-  expressed per name (xray: per-server domain scopes; mihomo: a nameserver
-  policy over `domain:`, `full:` and `geosite:` entries), so a direct list of
-  only `geoip:`/CIDR/`process:` entries leaves nothing to scope and the
-  resolvers are ignored (xray logs it). In `direct-all` the direct resolvers
-  become the default and the general list is scoped to the explicit proxy
-  rules. On xray the module's queries are told apart by the resolver's
-  address alone: the direct resolvers are dialed direct, every other through
-  the proxy, so a direct resolver that is also a general one stays on the
-  proxied path, and in `direct-all` with no direct resolvers every query
-  travels through the proxy. On mihomo a resolver given by name is found
-  through the session's resolvers that are addresses (`default-nameserver`),
-  not mihomo's own four.
+* **A query travels as its flow would.** Through the proxy where the
+  catch-all proxies, direct where it is direct, and a tier's direct names take
+  `directServers`. With fake-ip off an app's query goes upstream that way, and
+  the split for the names a tier sends the other way is expressed per name
+  (xray: per-server domain scopes; mihomo: a nameserver policy over `domain:`,
+  `full:` and `geosite:` entries), so a direct list of only
+  `geoip:`/CIDR/`process:` entries leaves nothing to scope and the resolvers
+  are ignored (xray logs it). In `direct-all` the direct resolvers become the
+  default, the general list answers direct behind them, and a copy of the
+  general list is scoped to the explicit proxy rules. With fake-ip on, mihomo
+  answers A and AAAA from the pool and sends the rest upstream the same way:
+  the filter's names, and every other record type. xray answers no other
+  record type under fake-ip (TXT, MX, HTTPS get an empty NOERROR); it
+  resolves the filter's names through the proxy, and its module otherwise
+  looks a name up only to dial it direct (`asis`, or `direct-all`), so the
+  direct resolvers answer those lookups, the general ones behind them, and
+  both leave direct. Each of xray's resolvers sends its queries under an
+  inbound tag of its own, ahead of the tiers: a tier holding a resolver's
+  address does not route its queries, a direct resolver that is also a general
+  one is told apart, and a resolver on the local networks is reached direct
+  by either. On mihomo a direct dial resolves its name through
+  `direct-nameserver` - the direct resolvers, or the general ones plain when
+  none are named: a direct flow is seen on the way anyway - and a resolver
+  given by name is found through the session's resolvers that are addresses
+  (`default-nameserver`), not mihomo's own four. A direct app's names do
+  reach the proxy on xray, whose router lookups under
+  `ipifnonmatch`/`ipondemand` in `proxy-all` precede the route; on mihomo the
+  bridge resolves them through `direct-nameserver` before an address block
+  checks them, so they stay direct, and a name a block names is refused
+  before any lookup. A server's own hostname
+  is resolved by the system resolver, from the device, on both engines: it
+  has to be reached before anything can travel through it.
 * **A WireGuard or AmneziaWG outbound resolves inside its tunnel** with the
   session's resolvers as its own. That outbound takes no bootstrap resolvers,
   so a resolver given by name (`https://dns.google/dns-query`) has its name
@@ -90,10 +106,12 @@ set by the app process would not.
 
 `asis` (the default) never resolves for routing. `ipifnonmatch` and
 `ipondemand` make xray's router resolve domain-form requests so IP rules can
-match them — and in fake-ip mode those internal lookups are routed to the
-direct outbound whenever one exists. The browsing domain list then leaves the
-machine in the clear, which is what fake-ip otherwise prevents. Enable it only
-when IP-rule matching for domain traffic is worth that.
+match them. In `proxy-all` those lookups travel through the proxy, as the
+names they are for will unless an address rule takes them, and `directServers`
+are left out (logged), so a direct tier's name is resolved through the proxy
+too when freedom dials it. In `direct-all` the direct resolvers answer them,
+direct, and a proxied name a tier lists after an address rule is looked up
+direct under `ipondemand`.
 
 `ipifnonmatch` resolves a name that no domain rule matched; `ipondemand`
 resolves it at the first IP rule it meets. Under either of them:
@@ -121,8 +139,15 @@ A flow the dialer sends direct or through the VPN still goes to the engine,
 under an inbound of its own, where every tier's block meets it first. A direct
 app's own DNS queries are not intercepted, so it keeps its own resolver: a
 block by name meets its flows through content sniffing, and through queries it
-sends the system resolver, which answer with fake IPs; an address block meets a
-name once the direct outbound resolves it. Domain and IP matchers honour tier order normally.
+sends the system resolver, which answer with fake IPs. On mihomo an address
+block meets a name at every address DIRECT could dial it at: the bridge
+resolves the name through the direct resolvers before the engine sees the
+flow, checks each address against the blocks, and refuses the flow when one
+is blocked or the name cannot be answered. A TCP flow to such a name is dialed
+by the bridge through mihomo's DIRECT outbound, at the addresses that passed,
+in the order the resolvers gave them until one answers; a UDP flow is handed
+to the engine with the first of them. Domain and IP matchers honour tier order
+normally.
 
 ## Windows
 
