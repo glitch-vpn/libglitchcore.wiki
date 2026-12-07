@@ -22,9 +22,9 @@ you do not need both engines.
 How you load the library is up to you:
 
 * **Android** — put the `.so` files under `src/main/jniLibs/<abi>/` (or wrap
-  them in an AAR) and call them through JNI, JNA or your framework's FFI. The
-  library does not link the NDK's JNI headers and has no Java API of its own,
-  so nothing forces a particular binding style.
+  them in an AAR) and call them through JNI, JNA or your framework's FFI.
+  The core supplies private JNI entries for notification traffic and server
+  connection reset in `GlitchVpnService`.
 * **Desktop** — load the `.dll`/`.so` with your language's FFI.
 * **Flutter** — use the [plugin](https://github.com/glitch-vpn/glitch_vpn_core_plugin),
   which already carries the platform glue (TUN, Windows service, foreground
@@ -42,6 +42,23 @@ EngineStop("xray");
 
 `CoreCapabilities()` returns the engines this particular binary contains, so a
 UI can hide what is not there.
+
+## Recovering a stalled link
+
+`linkUp` in the traffic stats reflects traffic received through the exit or
+the result of a tunnel probe. When the link reads down, the core resets
+server connections and probes immediately. Xray closes the session's server
+sockets. Mihomo closes the old outbounds and the tracked flows that end at a
+server outbound, then applies the session's config with fresh outbounds. If
+the link remains down, the core repeats the reset after waits of 10, 30 and
+60 seconds, then at `livenessIntervalSec` (30 seconds by default). The
+schedule is cleared once the link has stayed up for 60 seconds; a fall back
+to down before then continues it.
+
+On Android, the network-change callback can request the same connection reset
+and immediate probe through `GlitchVpnService.nativeEngineResetConnections()`.
+The JNI method takes no arguments and returns `void`. The engine keeps its
+TUN and session while its transports reconnect.
 
 ## The start request
 
