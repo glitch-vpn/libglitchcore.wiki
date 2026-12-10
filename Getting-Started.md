@@ -176,6 +176,7 @@ Everything the caller needs to render arrives on the status port as
 | 400 / 401 | structured logs (off by default); 401 carries the error and fatal lines; credentials are redacted and xray masks addresses |
 | 402 | per-connection inspector (opt-in) |
 | 600 | Windows hotspot sharing: `{"shared":"tunnel"\|"wifi"\|"none","blocked","error"}`; `shared` is what the core itself shared with the hotspot's adapter, and a share ICS refused is `none` with an `error` |
+| 601 | Windows traffic block: `{"on","localNetworks"[,"error"][,"awaitingKeep"][,"notKept"][,"trial"]}`; after every change, a repeat of the same state included, and at service start, and again when a status port is registered. `awaitingKeep` is the seconds left while a turn-on waits to be kept, and `trial` is the id a keep sends back. `notKept` is a turn-on put back, sent once, and cleared once a subscribed client has been sent it |
 
 The Windows hotspot is driven by two calls. `PrepareHotspot()` repairs ICS's
 stale state before a hotspot starts and answers 0, 1 (the service cannot be
@@ -185,6 +186,58 @@ reached), 3 (unsupported), 4 (a hotspot runs), 5 (needs elevation) or 6
 the whole state each call) and answers 0, 1 (not initialised, or the service
 cannot be reached), 2 (a request that does not parse) or 3 (unsupported); the
 state it reaches arrives as event 600. Off Windows both answer 3.
+
+`SetTrafficBlock(json)` is the Windows kill switch,
+`{"on","localNetworks"[,"keepWithinSeconds"][,"keep"][,"trial"]}`.
+`on` is required. `keepWithinSeconds` (1-60) makes a turn-on wait: the block
+is applied at once, event 601 carries `awaitingKeep` (the seconds left on the
+service's clock) and `trial`, and the same request with `"keep":true` and that
+`trial` within that time keeps it. The seconds start when the change has
+committed. With no keep in time the service puts the block back and 601 carries
+`notKept`. `on:false` is a turn-off even if `keep` is set. A new change while
+one waits replaces it and names a new `trial`, and what is restored is the
+state from before the first. A keep with nothing waiting, or with no `trial`
+or another one, answers 2. The service holds the timer. The wait is stored
+with the block, so a service restart or a reboot puts it back too, and
+`notKept` is then sent once, the first time a subscribed client is sent it.
+It is a setting of the PC,
+applied at once in both directions, not an `EngineStart` option: disconnect,
+quit, an engine or service failure, an update and a reboot leave a kept block
+on. It answers 0, 1 (the change could not be applied; event 601 carries
+`error`), 2 (a request that does not parse, that omits `on`, whose
+`keepWithinSeconds` is outside 1-60, or a keep with nothing waiting, with no
+`trial`, or with another one),
+3 (unsupported), 4 (no service), 5 (the service needs a restart: its token
+has no per-service SID and nothing new was installed) or 6 (the service is
+not set to start automatically, so Windows would leave the filters disabled
+and nothing new is installed). Event 601 carries that error, with `on` false
+when the block-all filters are missing or disabled and true when they are in
+effect. The installer sets the service SID type, auto-start and the BFE
+dependency; the core does not change them. The service binary run elevated
+as `repair` deletes the filters with no service and no network, confirms the
+provider is gone, and tells a running service to read the block again. If BFE
+does not start after a boot, the boot-time filters hold and neither the app
+nor `repair` can open a WFP session until it does. Off
+Windows it answers 3.
+With the native TUN build, the service keeps a separate **Glitch Kill Switch**
+adapter up while the switch is on. It drops forwarded public traffic that
+reaches it. A connected VPN tunnel takes priority, and the sink leaves private
+ranges available to the LAN policy. Hotspot guests' public traffic follows
+the same routes. Ethernet frame filters hold connectorless virtual adapters
+at boot and when the service loses the sink. The tun2socks build uses those
+filters without a sink, so WSL has no network while the switch is on.
+
+Event 601 can report an adapter error with `on:true` because the frame
+filters are active. Repair may stop the service to release its dynamic frame
+permit. Xray resolves first-hop names through the physical interface's DNS
+servers while the switch is on. Trial IDs fit in a JSON safe integer.
+
+**Traffic block limits**
+
+- A more specific route can beat the sink, including one from DHCP option 121, a short subnet mask, an ICMP or NDP redirect, or a router advertisement's on-link prefix or specific route.
+- A guest using the LAN router for DNS sends cleartext queries that the router can forward.
+- The dynamic frame permit can stay active for up to two seconds after the sink stops working.
+- WSL mirrored networking is outside the traffic block's coverage.
 
 Registering a status port over a live engine replays the current state —
 connected status, server, external IP, stats — so a restarted UI restores
