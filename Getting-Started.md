@@ -237,8 +237,33 @@ filters without a sink, so WSL has no network while the switch is on.
 
 Event 601 can report an adapter error with `on:true` because the frame
 filters are active. Repair may stop the service to release its dynamic frame
-permit. Xray resolves first-hop names through the physical interface's DNS
-servers while the switch is on. Trial IDs fit in a JSON safe integer.
+permit. Xray resolves its servers' names through the physical interface's DNS
+servers while the switch is on or a tunnel is up. Trial IDs fit in a JSON safe integer.
+
+**Replacing a session**
+
+`SetTrafficBlock` also takes `{"holdSeconds":1-30,"localNetworks":bool}`: until
+the next session is up, the service holds the traffic outside the tunnel by the
+switch's rules, whatever the switch says. `localNetworks` is the switch's
+setting. The order of calls:
+
+1. `SetTrafficBlock({"holdSeconds":30,"localNetworks":…})`. 0 says that the
+   traffic is held; on any other answer nothing of it is, the running session is
+   untouched, and the caller goes on.
+2. One `EngineStop` of the old session, and its 504. On Android a 504 that ends
+   with `: TUN still open` says that the old engine can still read the TUN it was
+   given: give the next one another.
+3. `EngineStart` of the new one.
+
+The hold ends by itself when that start is up, fails or is refused, at a second
+`EngineStop`, at its limit, and with the service's process, however that ends.
+A caller that gives up between the stop and the start sends
+`{"holdSeconds":0}`. Asking again starts it over. It leaves the switch as it
+is, and no event speaks of it. `holdSeconds` outside 0-30, or sent with any
+field but `localNetworks`, answers 2, as a core without it does; with no service,
+or while a proxy session runs in the calling process, the answer is 4, and 5
+when the service needs a restart. While it lasts, guests of the PC's hotspot and
+WSL reach nothing.
 
 **Traffic block limits**
 
@@ -272,8 +297,8 @@ The service runs the engines out of `%ProgramData%\GlitchVpnCore`, a folder
 it creates for LocalSystem and the Administrators alone and refuses when
 somebody else made it first. `geoAssetsDir` is only read there: the service
 copies `geoip.dat` and `geosite.dat` into a folder of each start's own, where
-mihomo also keeps its home, and refuses a folder that lacks either file, is
-off a local drive (`X:\...`), is reached through a junction or a symlink, or
-holds a file over 256 MiB. A start that names `proxyPort`
+mihomo also keeps its home. One of the two may be missing. It refuses a folder
+that lacks both, is off a local drive (`X:\...`), is reached through a junction
+or a symlink, or holds a file over 256 MiB. A start that names `proxyPort`
 without `proxyUser` and `proxyPass` is refused by the service too; the
 library never sends it one.
