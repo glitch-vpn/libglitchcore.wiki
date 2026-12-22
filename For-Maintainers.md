@@ -69,6 +69,16 @@ GLITCH_LIVE_LINKS_FILE=/path/to/links.txt \
 One share link per line. The file stays outside the repository — links carry
 credentials and must never be committed.
 
+## Merging
+
+A change reaches `main` through a pull request and the merge queue
+(`gh pr merge --rebase`). A pull request runs gofmt and the module notices
+check, so a green one is ready to queue and has not been compiled or tested
+yet. The queue rebases it onto `main` and runs every job on that commit, which
+is the one it then puts on `main`; a red run leaves `main` as it was. To see
+the full run before queueing, start CI by hand on the branch
+(`gh workflow run ci.yml --ref <branch>`).
+
 ## Releasing
 
 Tag `v*` → CI builds the release archive. Consumers pin the version (the
@@ -76,6 +86,14 @@ Flutter plugin does it in `pubspec.yaml` together with a sha256, and both move
 in the same commit). A tag is the only way a consumer gets new opts keys, so a
 core change and its plugin mirror land in the same working session but ship in
 that order.
+
+Tag the commit the merge queue put on `main`. The release workflow runs no
+tests: before it builds, it asks for a successful `merge_group` run of `ci.yml`
+on the tagged commit, and fails without one. A commit in the middle of a pull
+request has no such run, and neither does one pushed straight to `main`; a run
+started by hand does not count. A tag pushed in the seconds between the merge
+and the end of that run fails the same way: re-run the release once it is
+green.
 
 ## Working with LLM assistance
 
