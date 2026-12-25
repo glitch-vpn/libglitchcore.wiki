@@ -33,17 +33,23 @@ set by the app process would not.
   and Linux, where neither has a default, a mihomo start without one fails;
   pass the app's files directory, or set `xray.location.asset` to it once
   through `SetEnvVar`.
-* **mihomo validates by loading the `cn` list.** A trimmed .dat without it is
-  rejected. Upstream mihomo would delete such a file and download a
-  replacement; the core verifies first and fails the start with the file
-  intact, and its download URLs are blanked so nothing is fetched behind your
-  back.
+* **Nothing is deleted or fetched behind your back.** Upstream mihomo deletes a
+  .dat whose `cn` list does not load and downloads a replacement. The core
+  switches both off, so a trimmed .dat needs only the lists your rules name.
 * **Replacing files in place needs a restart.** mihomo memoises matchers per
   directory, so overwriting geoip.dat and reconnecting keeps the old data for
   the rest of the process lifetime. Write a new directory per version.
-* **A missing file fails the connect.** With geo rules present and no usable
-  files, xray cannot build its config and mihomo reports the missing file.
-  Loud, not silent.
+* **A list that cannot be read costs its rules, not the connect.** Before it
+  builds an engine's config the core reads each list the rules name. One whose
+  file or folder is missing, that the file lacks or that the engine refuses is left out
+  of every rule, in every tier, and the session starts without it: what a
+  `block` entry named is let through, and what a `proxy` entry named goes where
+  the other rules send it. `leftOut` of events 510 and 511 names those lists,
+  so show them. The engines differ: mihomo refuses a list for one bad entry (a
+  bad expression, a name that ends in a dot, a malformed address), and xray
+  skips such an entry and refuses only a list it cannot decode. Both refuse a
+  list that matches every site or address, as one with an empty keyword, the
+  expression `.` or an address with no prefix length does.
 * mihomo may write cache files into the directory you supply, except under
   the Windows service, which copies the geo files into a directory of its own
   and writes there (see [Getting Started](Getting-Started#windows-without-uac-prompts)).
